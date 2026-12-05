@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+
+    <t t-name="stock_flow.StockFlowNode">
+        <t t-set="node" t-value="this.props.node"/>
+        <div class="o_stock_flow_node"
+             t-att-class="{
+                o_stock_flow_node_seed: node.is_seed,
+                o_stock_flow_node_dimmed: this.props.lineage and !this.isInLineage(),
+             }"
+             t-att-data-kind="node.kind"
+             t-att-data-status="node.status"
+             t-attf-style="left: {{this.props.position.x}}px; top: {{this.props.position.y}}px; width: {{this.props.width}}px; height: {{node.height}}px;">
+            <div class="o_stock_flow_node_header"
+                 t-on-mouseenter="() => this.props.onHover(this.lineIds())"
+                 t-on-mouseleave="() => this.props.onHover()">
+                <div class="o_stock_flow_node_icon">
+                    <i class="oi" t-att-data-icon="node.icon" role="img" aria-hidden="true"/>
+                </div>
+                <div class="o_stock_flow_node_heading">
+                    <div class="d-flex align-items-baseline gap-2">
+                        <a href="#" class="o_stock_flow_node_name text-truncate" t-att-title="node.name"
+                           t-on-click.prevent="() => this.props.onOpen(node)" t-out="node.name"/>
+                        <span class="o_stock_flow_status ms-auto text-truncate" t-att-data-status="node.status" t-att-title="node.state" t-out="node.state"/>
+                    </div>
+                    <div class="o_stock_flow_node_title text-truncate">
+                        <t t-out="node.title"/>
+                        <t t-if="node.subtitle"> · <t t-out="node.subtitle"/></t>
+                    </div>
+                </div>
+                <div class="o_stock_flow_node_meta">
+                    <t t-if="node.source">
+                        <span class="text-truncate" t-att-title="node.source" t-out="node.source"/>
+                        <i class="oi flex-shrink-0" data-icon="east" role="img" aria-label="to" title="to"/>
+                        <span class="text-truncate" t-att-title="node.destination" t-out="node.destination"/>
+                    </t>
+                    <span t-if="node.date" class="ms-auto ps-2 text-nowrap" t-out="this.formattedDate()"/>
+                </div>
+            </div>
+            <div t-if="node.rows.length" class="o_stock_flow_node_rows">
+                <t t-foreach="node.rows" t-as="row" t-key="row.id">
+                    <div t-if="row.section" class="o_stock_flow_section" t-out="row.section"/>
+                    <div t-elif="row.line" class="o_stock_flow_line"
+                         t-att-class="{
+                            o_stock_flow_line_highlighted: this.props.lineage?.has(row.line.id),
+                            o_stock_flow_line_pinned: this.props.pinnedLineId === row.line.id,
+                         }"
+                         t-on-mouseenter="() => this.props.onHover([row.line.id])"
+                         t-on-mouseleave="() => this.props.onHover()"
+                         t-on-click="() => this.props.onPin(row.line.id)">
+                        <span class="o_stock_flow_status" t-att-data-status="row.line.status"/>
+                        <span class="text-truncate flex-grow-1" t-att-title="row.line.name" t-out="row.line.name"/>
+                        <span class="o_stock_flow_line_quantity text-nowrap">
+                            <t t-out="this.formattedQuantity(row.line)"/>
+                            <span class="o_stock_flow_line_uom" t-out="row.line.uom"/>
+                        </span>
+                    </div>
+                    <div t-else="" class="o_stock_flow_line o_stock_flow_line_more"
+                         t-on-click="() => this.props.onOpen(node)" t-out="this.hiddenLinesLabel(row)"/>
+                </t>
+            </div>
+        </div>
+    </t>
+
+</templates>

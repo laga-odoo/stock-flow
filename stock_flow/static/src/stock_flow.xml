@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+
+    <t t-name="stock_flow.StockFlow">
+        <div class="o_action o_stock_flow">
+            <Layout display="{ controlPanel: {} }">
+                <div t-if="!this.graph().nodes.length" class="o_view_nocontent">
+                    <div class="o_nocontent_help">
+                        <p class="o_view_nocontent_empty_folder">No stock moves to display</p>
+                        <p>Once this document is confirmed, the transfers it generates are mapped here.</p>
+                    </div>
+                </div>
+                <div t-else="" class="o_stock_flow_viewport" t-ref="this.viewportRef"
+                     t-att-class="{ o_stock_flow_dragging: this.isDragging() }"
+                     t-att-style="this.gridStyle()"
+                     t-on-pointerdown="this.onPointerDown"
+                     t-on-pointermove="this.onPointerMove"
+                     t-on-pointerup="this.onPointerUp"
+                     t-on-pointercancel="this.onPointerUp"
+                     t-on-click="this.onViewportClick">
+                    <div class="o_stock_flow_stage" t-att-class="{ o_stock_flow_focused: this.lineage() }" t-att-style="this.stageStyle()">
+                        <svg class="o_stock_flow_links" t-att-width="this.layout().width" t-att-height="this.layout().height">
+                            <g t-foreach="this.links()" t-as="link" t-key="link.id" class="o_stock_flow_link"
+                               t-att-class="{ o_stock_flow_link_done: link.isDone, o_stock_flow_link_highlighted: link.isHighlighted }"
+                               t-att-data-type="link.type">
+                                <path class="o_stock_flow_link_line" t-att-d="link.path"/>
+                                <path class="o_stock_flow_link_arrow" t-att-d="link.arrow"/>
+                            </g>
+                            <g t-foreach="this.backorderLinks()" t-as="link" t-key="link.id" class="o_stock_flow_link" data-type="backorder">
+                                <path class="o_stock_flow_link_line" t-att-d="link.path"/>
+                                <path class="o_stock_flow_link_arrow" t-att-d="link.arrow"/>
+                                <text class="o_stock_flow_link_label" t-att-x="link.label.x" t-att-y="link.label.y" dominant-baseline="middle">Backorder</text>
+                            </g>
+                        </svg>
+                        <StockFlowNode t-foreach="this.graph().nodes" t-as="node" t-key="node.id"
+                            node="node"
+                            position="this.layout().positions.get(node.id)"
+                            width="this.nodeWidth"
+                            precision="this.data.precision"
+                            lineage="this.lineage() or undefined"
+                            pinnedLineId="this.pinnedLineId() or undefined"
+                            onOpen.bind="this.openDocument"
+                            onHover.bind="this.onHover"
+                            onPin.bind="this.onPin"/>
+                    </div>
+                    <div t-if="this.data.truncated" class="o_stock_flow_notice" t-out="this.truncatedMessage()"/>
+                    <div class="o_stock_flow_legend">
+                        <span class="o_stock_flow_legend_item"><svg width="28" height="8"><path class="o_stock_flow_legend_planned" d="M0,4H28"/></svg>Planned</span>
+                        <span class="o_stock_flow_legend_item"><svg width="28" height="8"><path class="o_stock_flow_legend_done" d="M0,4H28"/></svg>Done</span>
+                        <span class="o_stock_flow_legend_item"><svg width="28" height="8"><path class="o_stock_flow_legend_order" d="M1,4H28"/></svg>Order</span>
+                        <span class="o_stock_flow_legend_item"><svg width="28" height="8"><path class="o_stock_flow_legend_return" d="M0,4H28"/></svg>Return</span>
+                    </div>
+                    <div class="o_stock_flow_tools btn-group-vertical">
+                        <button class="btn btn-light" title="Zoom in" aria-label="Zoom in" t-on-click="() => this.zoom(1.25)">
+                            <i class="oi" data-icon="add" role="img" aria-hidden="true"/>
+                        </button>
+                        <button class="btn btn-light" title="Zoom out" aria-label="Zoom out" t-on-click="() => this.zoom(0.8)">
+                            <i class="oi" data-icon="remove" role="img" aria-hidden="true"/>
+                        </button>
+                        <button class="btn btn-light" title="Fit to screen" aria-label="Fit to screen" t-on-click="() => this.fit()">
+                            <i class="oi" data-icon="center_focus_weak" role="img" aria-hidden="true"/>
+                        </button>
+                    </div>
+                </div>
+            </Layout>
+        </div>
+    </t>
+
+</templates>

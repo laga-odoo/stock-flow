@@ -1,0 +1,356 @@
+.o_stock_flow {
+    $-status-colors: (
+        "draft": $o-gray-500,
+        "waiting": $o-warning,
+        "ready": nth($o-colors, 5),
+        "progress": $o-info,
+        "done": $o-success,
+        "cancel": $o-danger,
+    );
+    $-kind-colors: (
+        "supply": $o-enterprise-action-color,
+        "incoming": #2e9e6b,
+        "internal": #64748b,
+        "transform": #8a5fbf,
+        "outgoing": #3b7ddd,
+        "demand": #d9822b,
+        "return": #d2544f,
+    );
+    $-link-color: $o-gray-400;
+    $-link-done-color: $o-gray-600;
+    $-link-return-color: map-get($-kind-colors, "return");
+
+    .o_content {
+        overflow: hidden;
+    }
+
+    .o_stock_flow_viewport {
+        position: relative;
+        overflow: hidden;
+        height: 100%;
+        background-color: $o-webclient-background-color;
+        background-image: radial-gradient($o-gray-300 1px, transparent 1px);
+        cursor: grab;
+        user-select: none;
+        touch-action: none;
+
+        &.o_stock_flow_dragging {
+            cursor: grabbing;
+        }
+    }
+
+    .o_stock_flow_stage {
+        position: absolute;
+        top: 0;
+        left: 0;
+        transform-origin: 0 0;
+    }
+
+    // Links
+
+    .o_stock_flow_links {
+        position: absolute;
+        top: 0;
+        left: 0;
+        overflow: visible;
+    }
+
+    .o_stock_flow_link {
+        color: $-link-color;
+        transition: opacity .15s, color .15s;
+
+        &.o_stock_flow_link_done {
+            color: $-link-done-color;
+        }
+
+        &[data-type="return"] {
+            color: $-link-return-color;
+        }
+
+        &[data-type="order"],
+        &[data-type="backorder"] {
+            color: $o-gray-500;
+        }
+
+        &[data-type="order"] .o_stock_flow_link_line,
+        &[data-type="backorder"] .o_stock_flow_link_line {
+            stroke-dasharray: 1 5;
+            stroke-linecap: round;
+            stroke-width: 2;
+        }
+
+        &.o_stock_flow_link_highlighted {
+            color: $o-action;
+
+            .o_stock_flow_link_line {
+                stroke-width: 2.25;
+            }
+        }
+    }
+
+    .o_stock_flow_focused .o_stock_flow_link:not(.o_stock_flow_link_highlighted) {
+        opacity: .25;
+    }
+
+    .o_stock_flow_link_line {
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.5;
+    }
+
+    .o_stock_flow_link_arrow {
+        fill: currentColor;
+    }
+
+    .o_stock_flow_link_label {
+        fill: $o-gray-600;
+        font-size: 11px;
+    }
+
+    // Nodes
+
+    .o_stock_flow_node {
+        --o-stock-flow__node-accent: #{map-get($-kind-colors, "internal")};
+
+        position: absolute;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        border: 1px solid $border-color;
+        border-radius: 10px;
+        background-color: $o-view-background-color;
+        box-shadow: 0 1px 2px rgba($o-black, .05), 0 6px 16px -8px rgba($o-black, .12);
+        color: $o-main-text-color;
+        font-size: 12px;
+        line-height: 16px;
+        cursor: default;
+        transition: opacity .15s, box-shadow .15s;
+
+        @each $-kind, $-color in $-kind-colors {
+            &[data-kind="#{$-kind}"] {
+                --o-stock-flow__node-accent: #{$-color};
+            }
+        }
+
+        &.o_stock_flow_node_seed {
+            border-color: $o-action;
+            box-shadow: 0 0 0 3px rgba($o-action, .18), 0 6px 16px -8px rgba($o-black, .12);
+        }
+
+        &.o_stock_flow_node_dimmed {
+            opacity: .3;
+        }
+
+        &[data-status="cancel"] {
+            background-color: $o-gray-100;
+
+            .o_stock_flow_node_name {
+                text-decoration: line-through;
+            }
+
+            .o_stock_flow_node_icon {
+                filter: grayscale(1);
+            }
+        }
+    }
+
+    .o_stock_flow_node_header {
+        display: grid;
+        grid-template-columns: 36px minmax(0, 1fr);
+        gap: 8px 10px;
+        flex: 0 0 auto;
+        height: 82px;
+        padding: 11px 12px 0;
+    }
+
+    .o_stock_flow_node_icon {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 36px;
+        height: 36px;
+        border-radius: 9px;
+        background-color: color-mix(in srgb, var(--o-stock-flow__node-accent) 13%, transparent);
+        color: var(--o-stock-flow__node-accent);
+        font-size: 20px;
+    }
+
+    .o_stock_flow_node_heading {
+        min-width: 0;
+        padding-top: 1px;
+    }
+
+    .o_stock_flow_node_name {
+        flex: 0 0 auto;
+        max-width: 75%;
+        color: $o-main-headings-color;
+        font-size: 14px;
+        font-weight: 600;
+        line-height: 18px;
+
+        &:hover {
+            color: $o-action;
+        }
+    }
+
+    .o_stock_flow_node_title,
+    .o_stock_flow_node_meta {
+        color: $o-gray-600;
+    }
+
+    .o_stock_flow_node_meta {
+        display: flex;
+        grid-column: 1 / -1;
+        align-items: center;
+        gap: 4px;
+        min-width: 0;
+        height: 16px;
+
+        .oi {
+            font-size: 13px;
+        }
+    }
+
+    .o_stock_flow_status {
+        color: $o-gray-700;
+
+        &::before {
+            content: "";
+            display: inline-block;
+            width: 7px;
+            height: 7px;
+            margin-right: 5px;
+            border-radius: 50%;
+            background-color: map-get($-status-colors, "draft");
+        }
+
+        @each $-status, $-color in $-status-colors {
+            &[data-status="#{$-status}"]::before {
+                background-color: $-color;
+            }
+        }
+    }
+
+    .o_stock_flow_node_rows {
+        flex: 1 1 auto;
+        overflow: hidden;
+        border-top: 1px solid $border-color;
+        background-color: rgba($o-gray-100, .6);
+    }
+
+    .o_stock_flow_section {
+        height: 24px;
+        padding: 8px 12px 0;
+        color: $o-gray-600;
+        font-size: 10px;
+        font-weight: 600;
+        letter-spacing: .04em;
+        text-transform: uppercase;
+    }
+
+    .o_stock_flow_line {
+        display: flex;
+        align-items: center;
+        gap: 3px;
+        height: 28px;
+        padding: 0 12px;
+        transition: background-color .15s;
+
+        &:hover,
+        &.o_stock_flow_line_highlighted {
+            background-color: rgba($o-action, .08);
+        }
+
+        &.o_stock_flow_line_pinned {
+            box-shadow: inset 2px 0 0 $o-action;
+        }
+
+        &.o_stock_flow_line_more {
+            padding-left: 24px;
+            color: $o-gray-600;
+            cursor: pointer;
+        }
+    }
+
+    .o_stock_flow_line_quantity {
+        padding-left: 8px;
+        font-variant-numeric: tabular-nums;
+        font-weight: 500;
+    }
+
+    .o_stock_flow_line_uom {
+        padding-left: 3px;
+        color: $o-gray-600;
+        font-weight: 400;
+    }
+
+    // Overlays
+
+    .o_stock_flow_legend,
+    .o_stock_flow_notice,
+    .o_stock_flow_tools {
+        position: absolute;
+        border: 1px solid $border-color;
+        border-radius: 8px;
+        background-color: $o-view-background-color;
+        box-shadow: 0 1px 3px rgba($o-black, .06);
+        cursor: default;
+    }
+
+    .o_stock_flow_legend {
+        bottom: 16px;
+        left: 16px;
+        display: flex;
+        gap: 16px;
+        padding: 6px 12px;
+        color: $o-gray-700;
+        font-size: 12px;
+
+        path {
+            fill: none;
+            stroke: $-link-color;
+            stroke-width: 2;
+        }
+
+        .o_stock_flow_legend_done {
+            stroke: $-link-done-color;
+        }
+
+        .o_stock_flow_legend_order {
+            stroke: $o-gray-500;
+            stroke-dasharray: 1 5;
+            stroke-linecap: round;
+        }
+
+        .o_stock_flow_legend_return {
+            stroke: $-link-return-color;
+        }
+    }
+
+    .o_stock_flow_legend_item {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+    }
+
+    .o_stock_flow_notice {
+        top: 16px;
+        left: 50%;
+        padding: 6px 12px;
+        transform: translateX(-50%);
+        color: $o-gray-700;
+        font-size: 12px;
+    }
+
+    .o_stock_flow_tools {
+        right: 16px;
+        bottom: 16px;
+        overflow: hidden;
+
+        .btn {
+            border: 0;
+            border-radius: 0;
+            background-color: transparent;
+        }
+    }
+}
