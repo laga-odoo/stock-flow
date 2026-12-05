@@ -103,6 +103,56 @@ class TestStockFlowReport(TestStockCommon):
             'type': 'return',
         }, flow['links'])
 
+    def test_batch(self):
+        other_delivery = self.PickingObj.create({
+            'picking_type_id': self.picking_type_out.id,
+            'location_id': self.stock_location.id,
+            'location_dest_id': self.customer_location.id,
+        })
+        self.MoveObj.create({
+            'product_id': self.productB.id,
+            'product_uom_qty': 1,
+            'picking_id': other_delivery.id,
+            'location_id': self.stock_location.id,
+            'location_dest_id': self.customer_location.id,
+        })
+        other_delivery.action_confirm()
+        batch = self.env['stock.picking.batch'].create({
+            'picking_type_id': self.picking_type_out.id,
+            'picking_ids': [Command.set((self.delivery | other_delivery).ids)],
+        })
+
+        flow = self._get_flow(self.delivery)
+
+        self.assertEqual(flow['groups'], [{
+            'id': self._get_key(batch),
+            'res_model': 'stock.picking.batch',
+            'res_id': batch.id,
+            'name': batch.name,
+            'title': "Batch",
+            'icon': 'stacks',
+            'state': "Draft",
+            'status': 'draft',
+            'node_ids': [self._get_key(self.delivery)],
+            'other_count': 1,
+            'is_seed': False,
+        }])
+        self.assertNotIn(self._get_key(other_delivery), [node['id'] for node in flow['nodes']])
+
+        batch.is_wave = True
+        flow = self._get_flow(batch)
+
+        group, = flow['groups']
+        self.assertEqual(group['title'], "Wave")
+        self.assertEqual(
+            group['node_ids'], [self._get_key(self.delivery), self._get_key(other_delivery)])
+        self.assertEqual(group['other_count'], 0)
+        self.assertTrue(group['is_seed'])
+        self.assertEqual(
+            [node['id'] for node in flow['nodes']],
+            [self._get_key(picking) for picking in (self.delivery, other_delivery, self.receipt)],
+        )
+
     def test_move_limit(self):
         with patch.object(self.registry['stock.flow.report'], '_MOVE_LIMIT', 1):
             flow = self._get_flow(self.delivery)

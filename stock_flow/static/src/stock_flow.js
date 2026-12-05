@@ -39,11 +39,11 @@ export class StockFlow extends Component {
     pinnedLineId = signal(null);
 
     layout = computed(() => {
-        const { nodes, links, stacks } = this.graph();
+        const { nodes, links, stacks, groups } = this.graph();
         return computeFlowLayout(
             nodes.map((node) => ({ id: node.id, height: node.height, anchor: FLOW_NODE.anchor })),
             links,
-            stacks
+            { stacks, groups: groups.map((group) => group.nodeIds) }
         );
     });
     lineage = computed(() => {
@@ -73,12 +73,36 @@ export class StockFlow extends Component {
     backorderLinks = computed(() => {
         const { stackRoutes } = this.layout();
         return this.graph().stacks.map(([upperId, lowerId], index) => {
-            const [from, to] = stackRoutes[index];
+            const id = `${upperId}>${lowerId}`;
+            const route = stackRoutes[index];
+            const [from] = route;
+            const to = route.at(-1);
+            if (route.length === 2) {
+                return {
+                    id,
+                    path: `M${from.x},${from.y}V${to.y - ARROW_LENGTH}`,
+                    arrow: `M${to.x},${to.y}l-4,${-ARROW_LENGTH}h8z`,
+                    label: { x: from.x + 12, y: (from.y + to.y) / 2 },
+                };
+            }
+            // the backorder is not right below: the link goes around the nodes between them
+            const [, corner] = route;
             return {
-                id: `${upperId}>${lowerId}`,
-                path: `M${from.x},${from.y}V${to.y - ARROW_LENGTH}`,
-                arrow: `M${to.x},${to.y}l-4,${-ARROW_LENGTH}h8z`,
-                label: { x: from.x + 12, y: (from.y + to.y) / 2 },
+                id,
+                path: `M${from.x},${from.y}H${corner.x}V${to.y}H${to.x - ARROW_LENGTH}`,
+                arrow: `M${to.x},${to.y}l${-ARROW_LENGTH},-4v8z`,
+            };
+        });
+    });
+    groups = computed(() => {
+        const lineage = this.lineage();
+        const { groupFrames } = this.layout();
+        return this.graph().groups.map((group, index) => {
+            const { x, y, width, height } = groupFrames[index];
+            return {
+                ...group,
+                style: `left: ${x}px; top: ${y}px; width: ${width}px; height: ${height}px;`,
+                isDimmed: lineage ? !group.lineIds.some((lineId) => lineage.has(lineId)) : false,
             };
         });
     });
@@ -215,7 +239,7 @@ export class StockFlow extends Component {
     }
 
     onViewportClick(ev) {
-        if (ev.target === ev.currentTarget || ev.target.closest(".o_stock_flow_links")) {
+        if (!ev.target.closest(".o_stock_flow_node, a, button")) {
             this.pinnedLineId.set(null);
         }
     }
@@ -236,6 +260,16 @@ export class StockFlow extends Component {
             res_model: node.res_model,
             res_id: node.res_id,
             views: [[false, "form"]],
+        });
+    }
+
+    otherDocumentsLabel(group) {
+        return _t("%(count)s more", { count: group.other_count });
+    }
+
+    otherDocumentsTitle(group) {
+        return _t("%(count)s of its transfers are not part of this flow", {
+            count: group.other_count,
         });
     }
 

@@ -11,6 +11,7 @@ included.
     'depends': ['stock'],
     'data': [
         'views/stock_picking_views.xml',
+        'views/stock_picking_batch_views.xml',
     ],
     'assets': {
         'web.assets_backend': [

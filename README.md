@@ -10,11 +10,16 @@ Hovering a line highlights where its stock comes from and where it goes.
 
 ![Chain of one sales order line](docs/flow_lineage.png)
 
+The transfers of a batch or a wave are framed together. Opened from the batch, the flow shows
+every order it merges.
+
+![Flow of a wave: three orders picked together, two of them shipped in a batch](docs/flow_wave.png)
+
 ## Modules
 
 | Module | With | Adds |
 | --- | --- | --- |
-| `stock_flow` | `stock` | the view, with transfers, backorders and returns |
+| `stock_flow` | `stock` | the view, with transfers, backorders, returns, batches and waves |
 | `stock_flow_sale` | `sale_stock` | sales orders, as the demand |
 | `stock_flow_purchase` | `purchase_stock` | purchase orders, as the supply |
 | `stock_flow_mrp` | `mrp` | manufacturing orders, components in, products out |
@@ -34,6 +39,7 @@ bridge modules do:
 | `_get_linked_moves(moves)` | the moves one step further |
 | `_get_links(moves)` | the links, as `(source, target, type)` between lines |
 | `_get_document(line)` | the record whose node holds a line |
+| `_get_groups(documents)` | the documents handled together, as a batch |
 | `_prepare_node(document)` | the name, icon, color and status of a node |
 | `_prepare_line(line)` | the name, quantities and status of a line |
 

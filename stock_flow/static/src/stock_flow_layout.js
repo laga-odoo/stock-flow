@@ -5,6 +5,9 @@
  * inside their rank to cross as few links as possible, then moved vertically to straighten the
  * links. A link that spans several ranks goes through one waypoint in each rank it crosses, so it
  * never runs behind a node.
+ *
+ * Nodes can be kept together in one rank: a stack is a node with another one below it, a group
+ * is a set of nodes drawn in one frame. Nodes tied this way, directly or not, form a cluster.
  */
 
 export const FLOW_LAYOUT = {
@@ -14,6 +17,10 @@ export const FLOW_LAYOUT = {
     stackGap: 40,
     laneGap: 22,
     stackInset: 30,
+    stackOutset: 18,
+    groupGap: 14,
+    groupHeader: 34,
+    groupPadding: 12,
 };
 
 const ORDERING_SWEEPS = 24;
@@ -28,7 +35,10 @@ const LINK_WEIGHTS = [2, 1, 8];
  * @property {Map<string, {x: number, y: number}>} positions top left corner of each node
  * @property {{x: number, y: number}[][]} routes points each link goes through, in the order of
  *  `links`. A link going back to a lower or equal rank has its two ends on the right of the nodes.
- * @property {{x: number, y: number}[][]} stackRoutes points joining each pair of `stacks`
+ * @property {{x: number, y: number}[][]} stackRoutes points joining each pair of `stacks`: two
+ *  when the second node is right below the first one, else four going around the nodes between
+ * @property {{x: number, y: number, width: number, height: number}[]} groupFrames frame of each
+ *  of the `groups`, with room for a header above its nodes
  * @property {number} width
  * @property {number} height
  */
@@ -37,24 +47,35 @@ const LINK_WEIGHTS = [2, 1, 8];
  * @param {{id: string, height: number, anchor: number}[]} nodes `anchor` is the distance from the
  *  top of the node to the point its links are attached to
  * @param {{source: string, target: string}[]} links
- * @param {[string, string][]} [stacks] pairs of nodes to keep in the same rank, the second one
- *  right below the first one
+ * @param {Object} [constraints]
+ * @param {[string, string][]} [constraints.stacks] pairs of nodes to keep in the same rank, the
+ *  second one below the first one
+ * @param {string[][]} [constraints.groups] sets of nodes to keep next to each other in the same
+ *  rank. A node is in one group at most.
  * @param {Partial<typeof FLOW_LAYOUT>} [options]
  * @returns {FlowLayout}
  */
-export function computeFlowLayout(nodes, links, stacks = [], options = {}) {
+export function computeFlowLayout(nodes, links, { stacks = [], groups = [] } = {}, options = {}) {
     const config = { ...FLOW_LAYOUT, ...options };
-    const stackOf = buildStacks(nodes, stacks);
-    const rankOf = rankStacks(stackOf, links);
+    const clusterOf = buildClusters(nodes, stacks, groups);
+    const rankOf = rankClusters(clusterOf, links);
 
     const layers = Array.from({ length: Math.max(-1, ...rankOf.values()) + 1 }, () => []);
     const vertexOf = new Map();
     for (const node of nodes) {
-        const stack = stackOf.get(node.id);
-        const vertex = makeVertex(rankOf.get(stack), node.height, node.anchor);
-        Object.assign(vertex, { stack, stackIndex: stack.indexOf(node.id) });
+        const cluster = clusterOf.get(node.id);
+        const vertex = makeVertex(rankOf.get(cluster), node.height, node.anchor);
+        Object.assign(vertex, { cluster, clusterIndex: cluster.indexOf(node.id) });
         vertexOf.set(node.id, vertex);
         layers[vertex.rank].push(vertex);
+    }
+    for (const [upperId, lowerId] of stacks) {
+        vertexOf.get(lowerId).upper = vertexOf.get(upperId);
+    }
+    for (const group of groups) {
+        for (const id of group) {
+            vertexOf.get(id).group = group;
+        }
     }
     const linkWaypoints = links.map(({ source, target }) => {
         const waypoints = [];
@@ -77,15 +98,39 @@ export function computeFlowLayout(nodes, links, stacks = [], options = {}) {
     alignLayers(layers, config);
 
     const rankWidth = config.nodeWidth + config.rankGap;
-    const tops = layers.flat().map((vertex) => vertex.y - vertex.anchor);
-    const top = tops.length ? Math.min(...tops) : 0;
-    const positions = new Map();
-    let height = 0;
-    for (const [id, vertex] of vertexOf) {
+    for (const vertex of layers.flat()) {
         vertex.x = vertex.rank * rankWidth;
-        vertex.y -= top;
-        positions.set(id, { x: vertex.x, y: vertex.y - vertex.anchor });
-        height = Math.max(height, vertex.y - vertex.anchor + vertex.height);
+        vertex.top = vertex.y - vertex.anchor;
+    }
+    const groupFrames = groups.map((group) => {
+        const vertices = group.map((id) => vertexOf.get(id));
+        const top = Math.min(...vertices.map((vertex) => vertex.top)) - config.groupHeader;
+        const bottom = Math.max(...vertices.map((vertex) => vertex.top + vertex.height));
+        return {
+            x: vertices[0].x - config.groupPadding,
+            y: top,
+            width: config.nodeWidth + 2 * config.groupPadding,
+            height: bottom + config.groupPadding - top,
+        };
+    });
+    const boxes = [
+        ...groupFrames,
+        ...[...vertexOf.values()].map(({ x, top, height }) => ({
+            x,
+            y: top,
+            width: config.nodeWidth,
+            height,
+        })),
+    ];
+    const origin = {
+        x: Math.min(0, ...boxes.map((box) => box.x)),
+        y: boxes.length ? Math.min(...boxes.map((box) => box.y)) : 0,
+    };
+    const place = ({ x, y }) => ({ x: x - origin.x, y: y - origin.y });
+
+    const positions = new Map();
+    for (const [id, vertex] of vertexOf) {
+        positions.set(id, place({ x: vertex.x, y: vertex.top }));
     }
     const routes = links.map(({ source, target }, index) => {
         const from = vertexOf.get(source);
@@ -94,27 +139,37 @@ export function computeFlowLayout(nodes, links, stacks = [], options = {}) {
         return [
             { x: from.x + config.nodeWidth, y: from.y },
             ...linkWaypoints[index].flatMap((waypoint) => [
-                { x: waypoint.rank * rankWidth, y: waypoint.y - top },
-                { x: waypoint.rank * rankWidth + config.nodeWidth, y: waypoint.y - top },
+                { x: waypoint.x, y: waypoint.y },
+                { x: waypoint.x + config.nodeWidth, y: waypoint.y },
             ]),
             { x: to.x + (isForward ? 0 : config.nodeWidth), y: to.y },
-        ];
+        ].map(place);
     });
     const stackRoutes = stacks.map(([upperId, lowerId]) => {
         const upper = vertexOf.get(upperId);
         const lower = vertexOf.get(lowerId);
-        const x = upper.x + config.stackInset;
+        if (lower.index === upper.index + 1) {
+            const x = upper.x + config.stackInset;
+            return [
+                { x, y: upper.top + upper.height },
+                { x, y: lower.top },
+            ].map(place);
+        }
+        const x = upper.x - config.stackOutset;
         return [
-            { x, y: upper.y - upper.anchor + upper.height },
-            { x, y: lower.y - lower.anchor },
-        ];
+            { x: upper.x, y: upper.y },
+            { x, y: upper.y },
+            { x, y: lower.y },
+            { x: lower.x, y: lower.y },
+        ].map(place);
     });
     return {
         positions,
         routes,
         stackRoutes,
-        width: Math.max(0, layers.length * rankWidth - config.rankGap),
-        height,
+        groupFrames: groupFrames.map((frame) => ({ ...frame, ...place(frame) })),
+        width: Math.max(0, ...boxes.map((box) => box.x + box.width - origin.x)),
+        height: Math.max(0, ...boxes.map((box) => box.y + box.height - origin.y)),
     };
 }
 
@@ -148,93 +203,138 @@ export function getFlowPath(points, trim = 0) {
 }
 
 function makeVertex(rank, height, anchor) {
-    return { rank, height, anchor, previous: [], next: [], stack: null, stackIndex: 0, y: 0 };
+    return {
+        rank,
+        height,
+        anchor,
+        previous: [],
+        next: [],
+        cluster: null,
+        clusterIndex: 0,
+        group: null,
+        upper: null,
+        y: 0,
+    };
 }
 
 function connect(from, to) {
-    const weight = LINK_WEIGHTS[Number(!from.stack) + Number(!to.stack)];
+    const weight = LINK_WEIGHTS[Number(!from.cluster) + Number(!to.cluster)];
     from.next.push({ vertex: to, weight });
     to.previous.push({ vertex: from, weight });
 }
 
 /**
- * @returns {Map<string, string[]>} for each node, the ids of the nodes to keep with it in one
- *  rank, from top to bottom
+ * @returns {Map<string, string[]>} for each node, the ids of the nodes of its cluster, from top to
+ *  bottom: the nodes of a group follow each other, and a node comes right below the one it is
+ *  stacked on whenever a group does not stand in between
  */
-function buildStacks(nodes, stacks) {
-    const lowerIds = new Map();
-    const stacked = new Set();
+function buildClusters(nodes, stacks, groups) {
+    const ids = nodes.map((node) => node.id);
+    const lowerIds = new Map(ids.map((id) => [id, []]));
+    const upperOf = new Map();
     for (const [upperId, lowerId] of stacks) {
-        lowerIds.set(upperId, [...(lowerIds.get(upperId) || []), lowerId]);
-        stacked.add(lowerId);
+        lowerIds.get(upperId).push(lowerId);
+        upperOf.set(lowerId, upperId);
     }
-    const stackOf = new Map();
-    const pile = (id, stack) => {
-        if (stackOf.has(id)) {
-            return;
-        }
-        stack.push(id);
-        stackOf.set(id, stack);
-        for (const lowerId of lowerIds.get(id) || []) {
-            pile(lowerId, stack);
+    const groupOf = new Map(groups.flatMap((group) => group.map((id) => [id, group])));
+
+    const clusterOf = new Map(ids.map((id) => [id, [id]]));
+    const merge = (idA, idB) => {
+        const cluster = clusterOf.get(idA);
+        const merged = clusterOf.get(idB);
+        if (cluster !== merged) {
+            cluster.push(...merged);
+            merged.forEach((id) => clusterOf.set(id, cluster));
         }
     };
-    for (const node of nodes) {
-        if (!stacked.has(node.id)) {
-            pile(node.id, []);
+    stacks.forEach(([upperId, lowerId]) => merge(upperId, lowerId));
+    groups.forEach((group) => group.forEach((id) => merge(group[0], id)));
+
+    const placed = new Set();
+    const ordered = new Map([...new Set(clusterOf.values())].map((cluster) => [cluster, []]));
+    const pile = (id, isLower) => {
+        if (placed.has(id)) {
+            return;
         }
-    }
-    for (const node of nodes) {
-        pile(node.id, []);
-    }
-    return stackOf;
+        const group = groupOf.get(id);
+        const isInGroup = (otherId) => !!group && groupOf.get(otherId) === group;
+        const members = [];
+        const add = (memberId) => {
+            if (!placed.has(memberId)) {
+                placed.add(memberId);
+                members.push(memberId);
+                lowerIds.get(memberId).filter(isInGroup).forEach(add);
+            }
+        };
+        const hasOuterLower = (memberId) => lowerIds.get(memberId).some((id) => !isInGroup(id));
+        if (isLower) {
+            add(id);
+        }
+        // a node with another one stacked out of the group comes last, to stay next to it
+        (group || [])
+            .filter((memberId) => !isInGroup(upperOf.get(memberId)))
+            .sort((a, b) => hasOuterLower(a) - hasOuterLower(b) || ids.indexOf(a) - ids.indexOf(b))
+            .forEach(add);
+        [id, ...(group || [])].forEach(add);
+        ordered.get(clusterOf.get(id)).push(...members);
+        for (const memberId of members.toReversed()) {
+            lowerIds
+                .get(memberId)
+                .filter((lowerId) => !isInGroup(lowerId))
+                .forEach((lowerId) => pile(lowerId, true));
+        }
+    };
+    ids.filter((id) => !upperOf.has(id) && !groupOf.has(id)).forEach((id) => pile(id));
+    ids.filter((id) => !upperOf.has(id)).forEach((id) => pile(id));
+    ids.forEach((id) => pile(id));
+    return new Map(ids.map((id) => [id, ordered.get(clusterOf.get(id))]));
 }
 
 /**
- * @returns {Map<string[], number>} the rank of each stack
+ * @returns {Map<string[], number>} the rank of each cluster
  */
-function rankStacks(stackOf, links) {
-    const stacks = [...new Set(stackOf.values())];
-    const successors = new Map(stacks.map((stack) => [stack, new Set()]));
-    const predecessorCount = new Map(stacks.map((stack) => [stack, 0]));
+function rankClusters(clusterOf, links) {
+    const clusters = [...new Set(clusterOf.values())];
+    const successors = new Map(clusters.map((cluster) => [cluster, new Set()]));
+    const predecessorCount = new Map(clusters.map((cluster) => [cluster, 0]));
     for (const { source, target } of links) {
-        if (stackOf.get(source) !== stackOf.get(target)) {
-            successors.get(stackOf.get(source)).add(stackOf.get(target));
+        if (clusterOf.get(source) !== clusterOf.get(target)) {
+            successors.get(clusterOf.get(source)).add(clusterOf.get(target));
         }
     }
     const ordered = [];
     const visiting = new Set();
     const visited = new Set();
-    const visit = (stack) => {
-        visiting.add(stack);
-        for (const successor of [...successors.get(stack)]) {
+    const visit = (cluster) => {
+        visiting.add(cluster);
+        for (const successor of [...successors.get(cluster)]) {
             if (visiting.has(successor)) {
                 // this link closes a cycle: the ranks are computed without it
-                successors.get(stack).delete(successor);
+                successors.get(cluster).delete(successor);
             } else if (!visited.has(successor)) {
                 visit(successor);
             }
         }
-        visiting.delete(stack);
-        visited.add(stack);
-        ordered.unshift(stack);
+        visiting.delete(cluster);
+        visited.add(cluster);
+        ordered.unshift(cluster);
     };
-    for (const stack of stacks) {
-        if (!visited.has(stack)) {
-            visit(stack);
+    for (const cluster of clusters) {
+        if (!visited.has(cluster)) {
+            visit(cluster);
         }
     }
-    const rankOf = new Map(stacks.map((stack) => [stack, 0]));
-    for (const stack of ordered) {
-        for (const successor of successors.get(stack)) {
-            rankOf.set(successor, Math.max(rankOf.get(successor), rankOf.get(stack) + 1));
+    const rankOf = new Map(clusters.map((cluster) => [cluster, 0]));
+    for (const cluster of ordered) {
+        for (const successor of successors.get(cluster)) {
+            rankOf.set(successor, Math.max(rankOf.get(successor), rankOf.get(cluster) + 1));
             predecessorCount.set(successor, predecessorCount.get(successor) + 1);
         }
     }
-    for (const stack of ordered.toReversed()) {
-        const successorRanks = [...successors.get(stack)].map((successor) => rankOf.get(successor));
-        if (successorRanks.length > predecessorCount.get(stack)) {
-            rankOf.set(stack, Math.min(...successorRanks) - 1);
+    for (const cluster of ordered.toReversed()) {
+        const ranks = [...successors.get(cluster)].map((successor) => rankOf.get(successor));
+        if (ranks.length > predecessorCount.get(cluster)) {
+            rankOf.set(cluster, Math.min(...ranks) - 1);
         }
     }
     return rankOf;
@@ -271,7 +371,7 @@ function setIndexes(layer) {
 
 /**
  * Sort the vertices of a layer on the mean position of their neighbors on the given side, the
- * vertices of a stack staying together.
+ * vertices of a cluster staying together.
  */
 function sortLayer(layer, side) {
     setIndexes(layer);
@@ -281,19 +381,19 @@ function sortLayer(layer, side) {
         const position = neighbors.length
             ? neighbors.reduce((sum, { vertex }) => sum + vertex.index, 0) / neighbors.length
             : vertex.index;
-        const key = keys.get(vertex.stack) || { position: 0, count: 0, first: vertex.index };
+        const key = keys.get(vertex.cluster) || { position: 0, count: 0, first: vertex.index };
         key.position += position;
         key.count++;
-        keys.set(vertex.stack || vertex, key);
+        keys.set(vertex.cluster || vertex, key);
     }
-    const getKey = (vertex) => keys.get(vertex.stack || vertex);
+    const getKey = (vertex) => keys.get(vertex.cluster || vertex);
     layer.sort((a, b) => {
         const keyA = getKey(a);
         const keyB = getKey(b);
         return (
             keyA.position / keyA.count - keyB.position / keyB.count ||
             keyA.first - keyB.first ||
-            a.stackIndex - b.stackIndex ||
+            a.clusterIndex - b.clusterIndex ||
             a.index - b.index
         );
     });
@@ -345,10 +445,19 @@ function alignLayers(layers, config) {
 }
 
 function getGap(above, below, config) {
-    if (!above.stack || !below.stack) {
-        return config.laneGap;
+    let gap = config.nodeGap;
+    if (!above.cluster || !below.cluster) {
+        gap = config.laneGap;
+    } else if (below.upper === above) {
+        gap = config.stackGap;
+    } else if (above.group && above.group === below.group) {
+        gap = config.groupGap;
     }
-    return above.stack === below.stack ? config.stackGap : config.nodeGap;
+    if (above.group !== below.group) {
+        // room for the frame of the group above, and for the frame and header of the one below
+        gap += (above.group ? config.groupPadding : 0) + (below.group ? config.groupHeader : 0);
+    }
+    return gap;
 }
 
 /**
@@ -371,7 +480,7 @@ function alignLayer(layer, isStraightening) {
             block.weight += weight;
             block.total += weight * (neighbor.vertex.y - vertex.offset);
         }
-        let isTied = Boolean(vertex.stack) && layer[index - 1]?.stack === vertex.stack;
+        let isTied = Boolean(vertex.cluster) && layer[index - 1]?.cluster === vertex.cluster;
         while (
             blocks.length &&
             (isTied || blocks.at(-1).total / blocks.at(-1).weight > block.total / block.weight)

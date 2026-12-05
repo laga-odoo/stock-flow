@@ -53,6 +53,7 @@
         top: 0;
         left: 0;
         overflow: visible;
+        pointer-events: none;
     }
 
     .o_stock_flow_link {
@@ -104,6 +105,62 @@
 
     .o_stock_flow_link_label {
         fill: $o-gray-600;
+        font-size: 11px;
+    }
+
+    // Groups
+
+    .o_stock_flow_group {
+        position: absolute;
+        border: 1px dashed $o-gray-400;
+        border-radius: 16px;
+        background-color: rgba($o-gray-300, .3);
+        transition: opacity .15s;
+
+        &.o_stock_flow_group_seed {
+            border-color: $o-action;
+            background-color: rgba($o-action, .05);
+        }
+
+        &.o_stock_flow_group_dimmed {
+            opacity: .3;
+        }
+    }
+
+    .o_stock_flow_group_header {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        height: 34px;
+        padding: 2px 14px 0;
+        color: $o-gray-600;
+        font-size: 12px;
+        cursor: default;
+
+        .oi {
+            font-size: 16px;
+        }
+    }
+
+    .o_stock_flow_group_name {
+        min-width: 0;
+        color: $o-main-headings-color;
+        font-weight: 600;
+
+        &:hover {
+            color: $o-action;
+        }
+    }
+
+    .o_stock_flow_group_header .o_stock_flow_status::before {
+        margin-right: 0;
+    }
+
+    .o_stock_flow_group_others {
+        padding: 0 6px;
+        border-radius: 8px;
+        background-color: rgba($o-gray-500, .25);
+        color: $o-gray-700;
         font-size: 11px;
     }
 

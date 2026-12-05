@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <record id="stock_picking_batch_action_flow" model="ir.actions.client">
+        <field name="name">Stock Flow</field>
+        <field name="tag">stock_flow</field>
+        <field name="res_model">stock.picking.batch</field>
+    </record>
+
+    <record id="stock_picking_batch_form" model="ir.ui.view">
+        <field name="name">stock.picking.batch.form.inherit.stock.flow</field>
+        <field name="model">stock.picking.batch</field>
+        <field name="inherit_id" ref="stock.stock_picking_batch_form"/>
+        <field name="arch" type="xml">
+            <div name="button_box" position="inside">
+                <button name="%(stock_picking_batch_action_flow)d" type="action" string="Flow"
+                    class="oe_stat_button" icon="account_tree"
+                    invisible="not picking_ids" groups="stock.group_stock_user"/>
+            </div>
+        </field>
+    </record>
+
+</odoo>

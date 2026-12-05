@@ -13,7 +13,8 @@ class StockFlowReport(models.AbstractModel):
         records.
 
         A node is a document (a transfer, an order) holding lines (its stock moves, its order
-        lines). A link joins two lines, the stock flowing from its source to its target.
+        lines). A link joins two lines, the stock flowing from its source to its target. A group
+        gathers documents that are handled together, as the transfers of a batch.
 
         :param str res_model: model of the documents to start from
         :param list[int] res_ids: ids of those documents
@@ -43,8 +44,12 @@ class StockFlowReport(models.AbstractModel):
         for node in nodes:
             if node.get('backorder_of') not in node_ids:
                 node['backorder_of'] = False
+        groups = self._get_groups(list(lines_by_document))
+        for group in groups:
+            group['is_seed'] = group['id'] in seed_keys
         return {
             'nodes': nodes,
+            'groups': groups,
             'links': [{
                 'source': self._get_key(source),
                 'target': self._get_key(target),
@@ -64,6 +69,8 @@ class StockFlowReport(models.AbstractModel):
             return records
         if records._name == 'stock.picking':
             return records.move_ids
+        if records._name == 'stock.picking.batch':
+            return records.picking_ids.move_ids
         return self.env['stock.move']
 
     def _collect_moves(self, seed_moves):
@@ -108,6 +115,30 @@ class StockFlowReport(models.AbstractModel):
     def _get_document(self, line):
         """ Return the record whose node holds ``line``. """
         return line.picking_id or line
+
+    def _get_groups(self, documents):
+        """ Return the values of the groups of ``documents`` handled together: the keys of
+        their documents in ``node_ids``, the number of their documents that are out of the flow
+        in ``other_count``, and their ``name``, ``title``, ``icon``, ``state`` and ``status`` (see
+        ``_prepare_node``). A document is in one group at most.
+
+        :param list[models.Model] documents: the documents of the nodes
+        :rtype: list[dict]
+        """
+        pickings = self.env['stock.picking'].browse(
+            document.id for document in documents if document._name == 'stock.picking')
+        return [{
+            'id': self._get_key(batch),
+            'res_model': batch._name,
+            'res_id': batch.id,
+            'name': batch.name,
+            'title': self.env._("Wave") if batch.is_wave else self.env._("Batch"),
+            'icon': 'stacks',
+            'state': self._get_selection_label(batch, 'state'),
+            'status': 'progress' if batch.state == 'in_progress' else batch.state,
+            'node_ids': [self._get_key(picking) for picking in batch_pickings],
+            'other_count': len(batch.picking_ids - batch_pickings),
+        } for batch, batch_pickings in pickings.grouped('batch_id').items() if batch]
 
     def _get_line_order(self, line):
         """ Return the key that sorts the lines of a node. """

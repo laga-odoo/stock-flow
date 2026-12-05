@@ -38,6 +38,7 @@ function makeData() {
             { id: "delivery", lines: [line("delivery_product", { status: "waiting" })] },
             { id: "backorder", backorder_of: "receipt", lines: [line("receipt_c")] },
         ],
+        groups: [{ id: "batch", node_ids: ["receipt", "backorder", "elsewhere"], other_count: 1 }],
         links: [
             { source: "receipt_a", target: "component_a", type: "move" },
             { source: "receipt_b", target: "component_b", type: "move" },
@@ -93,7 +94,7 @@ test("stacked nodes share a rank, the second one right below the first one", () 
     const { positions, stackRoutes } = computeFlowLayout(
         makeNodes("a", "between", "backorder", "b"),
         makeLinks(["a", "b"], ["between", "b"], ["backorder", "b"]),
-        [["a", "backorder"]]
+        { stacks: [["a", "backorder"]] }
     );
     expect(positions.get("backorder").x).toBe(positions.get("a").x);
     expect(positions.get("backorder").y).toBe(positions.get("a").y + 120 + FLOW_LAYOUT.stackGap);
@@ -103,6 +104,56 @@ test("stacked nodes share a rank, the second one right below the first one", () 
             { x: FLOW_LAYOUT.stackInset, y: positions.get("backorder").y },
         ],
     ]);
+});
+
+test("the nodes of a group follow each other in one rank, inside its frame", () => {
+    const { positions, groupFrames } = computeFlowLayout(
+        makeNodes("a", "between", "b", "c"),
+        makeLinks(["a", "c"], ["between", "c"], ["b", "c"]),
+        { groups: [["a", "b"]] }
+    );
+    const { groupGap, groupHeader, groupPadding, nodeGap, nodeWidth } = FLOW_LAYOUT;
+    expect(positions.get("a")).toEqual({ x: groupPadding, y: groupHeader });
+    expect(positions.get("b")).toEqual({ x: groupPadding, y: groupHeader + 120 + groupGap });
+    expect(groupFrames).toEqual([
+        {
+            x: 0,
+            y: 0,
+            width: nodeWidth + 2 * groupPadding,
+            height: groupHeader + 120 + groupGap + 120 + groupPadding,
+        },
+    ]);
+    expect(positions.get("between")).toEqual({
+        x: groupPadding,
+        y: groupFrames[0].height + nodeGap,
+    });
+});
+
+test("a node stacked on a node of a group goes below the group, linked around it", () => {
+    const { positions, stackRoutes } = computeFlowLayout(
+        makeNodes("a", "backorder", "b", "c"),
+        makeLinks(["a", "c"], ["backorder", "c"], ["b", "c"]),
+        { stacks: [["a", "backorder"]], groups: [["a", "b"]] }
+    );
+    expect(positions.get("backorder").x).toBe(positions.get("a").x);
+    expect(positions.get("b").y).toBeLessThan(positions.get("a").y);
+    expect(positions.get("backorder").y).toBe(
+        positions.get("a").y + 120 + FLOW_LAYOUT.stackGap + FLOW_LAYOUT.groupPadding
+    );
+    expect(stackRoutes[0]).toHaveLength(2);
+
+    const around = computeFlowLayout(
+        makeNodes("a", "backorder_a", "b", "backorder_b", "c"),
+        makeLinks(["a", "c"], ["backorder_a", "c"], ["b", "c"], ["backorder_b", "c"]),
+        {
+            stacks: [
+                ["a", "backorder_a"],
+                ["b", "backorder_b"],
+            ],
+            groups: [["a", "b"]],
+        }
+    );
+    expect(around.stackRoutes.map((route) => route.length).sort()).toEqual([2, 4]);
 });
 
 test("a cycle is laid out, with a link coming back from the right", () => {
@@ -126,6 +177,14 @@ test("the links between lines are gathered by pair of documents", () => {
         ["production>delivery", "move", false, 1],
     ]);
     expect(graph.stacks).toEqual([["receipt", "backorder"]]);
+});
+
+test("a group knows its documents in the flow and their lines", () => {
+    const [group] = buildFlowGraph(makeData()).groups;
+    expect(group.nodeIds).toEqual(["receipt", "backorder"]);
+    expect(group.lineIds).toEqual(["receipt_a", "receipt_b", "receipt_c"]);
+    const elsewhere = { ...makeData(), groups: [{ id: "batch", node_ids: ["elsewhere"] }] };
+    expect(buildFlowGraph(elsewhere).groups).toEqual([]);
 });
 
 test("a node shows its lines by section and its height follows", () => {

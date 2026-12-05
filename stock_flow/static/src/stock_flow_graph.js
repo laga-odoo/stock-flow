@@ -13,6 +13,7 @@ export const FLOW_NODE = {
  * @property {Object[]} links the links between two documents, each one gathering the links
  *  between their lines
  * @property {[string, string][]} stacks pairs of a document and its backorder
+ * @property {Object[]} groups the documents handled together, with their `nodeIds` and `lineIds`
  * @property {Map<string, string>} nodeIdOfLine
  * @property {Map<string, string[]>} nextLineIds
  * @property {Map<string, string[]>} previousLineIds
@@ -68,12 +69,22 @@ export function buildFlowGraph(data) {
     for (const link of links.values()) {
         link.type = ["move", "return", "order"].find((type) => link.types.has(type));
     }
+    const nodeOf = new Map(nodes.map((node) => [node.id, node]));
+    const groups = (data.groups || []).map((group) => {
+        const groupNodes = group.node_ids.map((id) => nodeOf.get(id)).filter(Boolean);
+        return {
+            ...group,
+            nodeIds: groupNodes.map((node) => node.id),
+            lineIds: groupNodes.flatMap((node) => node.lines.map((line) => line.id)),
+        };
+    });
     return {
         nodes,
         links: [...links.values()],
         stacks: nodes
             .filter((node) => node.backorder_of)
             .map((node) => [node.backorder_of, node.id]),
+        groups: groups.filter((group) => group.nodeIds.length),
         nodeIdOfLine,
         nextLineIds,
         previousLineIds,

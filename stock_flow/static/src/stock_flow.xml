@@ -19,6 +19,22 @@
                      t-on-pointercancel="this.onPointerUp"
                      t-on-click="this.onViewportClick">
                     <div class="o_stock_flow_stage" t-att-class="{ o_stock_flow_focused: this.lineage() }" t-att-style="this.stageStyle()">
+                        <div t-foreach="this.groups()" t-as="group" t-key="group.id" class="o_stock_flow_group"
+                             t-att-class="{ o_stock_flow_group_seed: group.is_seed, o_stock_flow_group_dimmed: group.isDimmed }"
+                             t-att-style="group.style">
+                            <div class="o_stock_flow_group_header"
+                                 t-on-mouseenter="() => this.onHover(group.lineIds)"
+                                 t-on-mouseleave="() => this.onHover()">
+                                <i class="oi flex-shrink-0" t-att-data-icon="group.icon" role="img" aria-hidden="true"/>
+                                <span class="text-nowrap" t-out="group.title"/>
+                                <a href="#" class="o_stock_flow_group_name text-truncate" t-att-title="group.name"
+                                   t-on-click.prevent="() => this.openDocument(group)" t-out="group.name"/>
+                                <span t-if="group.other_count" class="o_stock_flow_group_others text-nowrap"
+                                      t-att-title="this.otherDocumentsTitle(group)" t-out="this.otherDocumentsLabel(group)"/>
+                                <span class="o_stock_flow_status ms-auto" t-att-data-status="group.status"
+                                      role="img" t-att-title="group.state" t-att-aria-label="group.state"/>
+                            </div>
+                        </div>
                         <svg class="o_stock_flow_links" t-att-width="this.layout().width" t-att-height="this.layout().height">
                             <g t-foreach="this.links()" t-as="link" t-key="link.id" class="o_stock_flow_link"
                                t-att-class="{ o_stock_flow_link_done: link.isDone, o_stock_flow_link_highlighted: link.isHighlighted }"
@@ -29,7 +45,7 @@
                             <g t-foreach="this.backorderLinks()" t-as="link" t-key="link.id" class="o_stock_flow_link" data-type="backorder">
                                 <path class="o_stock_flow_link_line" t-att-d="link.path"/>
                                 <path class="o_stock_flow_link_arrow" t-att-d="link.arrow"/>
-                                <text class="o_stock_flow_link_label" t-att-x="link.label.x" t-att-y="link.label.y" dominant-baseline="middle">Backorder</text>
+                                <text t-if="link.label" class="o_stock_flow_link_label" t-att-x="link.label.x" t-att-y="link.label.y" dominant-baseline="middle">Backorder</text>
                             </g>
                         </svg>
                         <StockFlowNode t-foreach="this.graph().nodes" t-as="node" t-key="node.id"
